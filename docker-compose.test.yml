@@ -1,0 +1,15 @@
+services:
+  redis-test:
+    image: redis:7
+    ports:
+      - "6380:6379"
+    command: redis-server --save "" --appendonly no
+
+  postgres-test:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: knowledge_hub_test
+      POSTGRES_USER: test
+      POSTGRES_PASSWORD: test
+    ports:
+      - "5433:5432"
