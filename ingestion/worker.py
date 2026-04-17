@@ -1,0 +1,74 @@
+# ingestion/worker.py
+from __future__ import annotations
+
+import json
+import logging
+
+import httpx
+from redis.asyncio import Redis
+
+from fetchers.base import BaseFetcher
+from fetchers.github import GitHubFetcher
+from fetchers.notion import NotionFetcher
+from pipeline import Pipeline
+
+logger = logging.getLogger(__name__)
+
+DEBOUNCE_TTL = 300  # 5분
+STREAM_NAME = "knowledge_hub_events"
+
+
+class Worker:
+    def __init__(
+        self,
+        redis: Redis,
+        pipeline: Pipeline,
+        http_client: httpx.AsyncClient,
+    ) -> None:
+        self._redis = redis
+        self._pipeline = pipeline
+        self._http_client = http_client
+
+    async def process(
+        self,
+        msg_id: bytes,
+        fields: dict,
+        consumer_group: str,
+    ) -> None:
+        event = json.loads(fields[b"data"])
+        source = event["source"]
+
+        doc_id = _extract_doc_id(source, event)
+        event["doc_id"] = doc_id
+
+        # Debounce: SET NX EX — 원자적
+        key = f"debounce:{doc_id}"
+        acquired = await self._redis.set(key, 1, ex=DEBOUNCE_TTL, nx=True)
+
+        if acquired is None:
+            # DE-01: xack is called HERE for debounce skip (worker's responsibility)
+            logger.info("Debounce skip: doc_id=%s", doc_id)
+            await self._redis.xack(STREAM_NAME, consumer_group, msg_id)
+            return
+
+        fetcher = _select_fetcher(source, self._http_client)
+        result = await self._pipeline.run(fetcher, event)
+        # DE-01: xack for normal processing is done by main.py's polling_loop (NOT here)
+        logger.info("Pipeline result: doc_id=%s status=%s", result.doc_id, result.status)
+
+
+def _extract_doc_id(source: str, event: dict) -> str:
+    payload = event["payload"]
+    if source == "notion":
+        return f"notion_{payload['data']['id']}"
+    if source == "github":
+        return f"github_issue_{payload['issue']['id']}"
+    raise ValueError(f"Unknown source: {source!r}")
+
+
+def _select_fetcher(source: str, client: httpx.AsyncClient) -> BaseFetcher:
+    if source == "notion":
+        return NotionFetcher(client)
+    if source == "github":
+        return GitHubFetcher(client)
+    raise ValueError(f"Unknown source: {source!r}")
