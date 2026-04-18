@@ -57,7 +57,7 @@ async def upsert(
                     "updated_at": doc.updated_at,
                     "indexed_at": now,
                     "chunk_count": len(chunks),
-                    "metadata_": doc.extra_metadata,
+                    "metadata": doc.extra_metadata,  # column name (not Python attr)
                 },
             )
         )
