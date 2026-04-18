@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from urllib.parse import parse_qsl, urlparse
 
 from tenacity import retry, stop_after_attempt, wait_exponential
 
@@ -51,11 +52,15 @@ class GitHubFetcher(BaseFetcher):
             resp = await self._client.get(url, params=params)
             resp.raise_for_status()
             all_comments.extend(resp.json())
-            params = {}  # next URL already has params encoded
 
             link_header = resp.headers.get("Link", "")
             match = _LINK_NEXT_RE.search(link_header)
-            url = match.group(1) if match else ""
+            if match:
+                parsed = urlparse(match.group(1))
+                url = parsed.path
+                params = dict(parse_qsl(parsed.query))
+            else:
+                url = ""
 
         return all_comments
 
