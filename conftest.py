@@ -1,0 +1,47 @@
+"""Root conftest: isolate service module namespaces for multi-service test runs.
+
+Problem: webhook/, ingestion/, query/ each have their own config.py. When pytest
+runs tests from multiple services together, all service directories are on sys.path
+simultaneously, so `from config import settings` is ambiguous.
+
+Solution:
+  pytest_pycollect_makemodule  — fires before each test module is imported (collection).
+                                  Sets sys.path[0] to the right service dir so module-level
+                                  imports (`from embedder import embed`) use the right config.
+  pytest_runtest_setup         — fires before each test executes.
+                                  Resets sys.path[0] and clears 'config' from sys.modules
+                                  for deferred imports (`from worker import run` inside tests).
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+_ROOT = Path(__file__).parent
+
+_SERVICES: dict[str, str] = {
+    "ingestion": str(_ROOT / "ingestion"),
+    "webhook":   str(_ROOT / "webhook"),
+    "query":     str(_ROOT / "query"),
+}
+
+
+def _activate_service(item_path: str) -> None:
+    for svc, svc_dir in _SERVICES.items():
+        if f"/{svc}/tests/" in item_path:
+            if svc_dir in sys.path:
+                sys.path.remove(svc_dir)
+            sys.path.insert(0, svc_dir)
+            sys.modules.pop("config", None)
+            break
+
+
+def pytest_pycollect_makemodule(module_path: Path, parent) -> None:  # noqa: ANN001
+    """Set correct service path before each test module is imported (collection time)."""
+    _activate_service(str(module_path))
+    return None  # use default Module collector
+
+
+def pytest_runtest_setup(item) -> None:  # noqa: ANN001
+    """Reset service path before each test runs (execution time)."""
+    _activate_service(str(item.fspath))

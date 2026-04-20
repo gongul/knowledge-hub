@@ -18,14 +18,14 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379"
     consumer_name: str = Field(default_factory=socket.gethostname)
 
-    notion_api_key: str = "dummy"
+    notion_api_key: str
     notion_api_base: str = "https://api.notion.com/v1"
-    github_token: str = "dummy"
+    github_token: str
     github_api_base: str = "https://api.github.com"
 
-    openai_api_key: str = "dummy"
+    openai_api_key: str
     openai_embedding_model: str = "text-embedding-3-small"
-    anthropic_api_key: str = "dummy"
+    anthropic_api_key: str
     anthropic_model: str = "claude-sonnet-4-6"
 
 
