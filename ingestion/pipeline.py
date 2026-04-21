@@ -19,6 +19,41 @@ from utils.log_sanitizer import sanitize_error_message
 logger = logging.getLogger(__name__)
 
 
+class HashCache:
+    """doc_id → content_hash 인메모리 캐시.
+
+    단일 asyncio worker 환경에서 DB round-trip을 줄인다.
+    """
+
+    def __init__(self, max_size: int = 10_000, ttl: int = 300) -> None:
+        self._store: dict[str, str | None] = {}
+        self._max_size = max_size
+        self._lock = asyncio.Lock()
+
+    async def get(self, doc_id: str) -> str | None:
+        """캐시에서 hash 조회. 없으면 None."""
+        async with self._lock:
+            return self._store.get(doc_id, None)
+
+    async def set(self, doc_id: str, content_hash: str | None) -> None:
+        """캐시에 hash 저장. max_size 초과 시 가장 오래된 항목 20% 제거."""
+        async with self._lock:
+            # Evict before adding if at capacity
+            if len(self._store) >= self._max_size:
+                evict = max(1, self._max_size // 5)  # Always evict at least 1
+                for _ in range(evict):
+                    try:
+                        self._store.pop(next(iter(self._store)))
+                    except StopIteration:
+                        break
+            self._store[doc_id] = content_hash
+
+    async def invalidate(self, doc_id: str) -> None:
+        """doc_id 캐시 무효화."""
+        async with self._lock:
+            self._store.pop(doc_id, None)
+
+
 class ChunkFn(Protocol):
     def __call__(self, doc: NormalizedDocument, max_tokens: int = 1000, overlap: float = 0.2) -> list[ChunkData]: ...
 
@@ -57,6 +92,7 @@ class Pipeline:
         self._tag_fn = tag_fn
         self._store_fn = store_fn
         self._session_factory = session_factory
+        self._hash_cache = HashCache(max_size=10_000, ttl=300)
 
     async def run(self, fetcher: BaseFetcher, event: dict) -> PipelineResult:
         started_at = time.monotonic()
@@ -70,9 +106,12 @@ class Pipeline:
                 doc_id = doc.doc_id
                 result = PipelineResult(doc_id=doc_id, status="error")
 
-                existing_hash: str | None = await db.scalar(
-                    select(Document.content_hash).where(Document.doc_id == doc.doc_id)
-                )
+                existing_hash = await self._hash_cache.get(doc.doc_id)
+                if existing_hash is None:
+                    existing_hash = await db.scalar(
+                        select(Document.content_hash).where(Document.doc_id == doc.doc_id)
+                    )
+                    await self._hash_cache.set(doc.doc_id, existing_hash)
 
                 if existing_hash is not None:
                     new_hash = hashlib.sha256(doc.content_markdown.encode()).hexdigest()
@@ -100,6 +139,9 @@ class Pipeline:
                     logger.warning("Tag failed, using empty tags: %s", tag_result)
 
                 await self._store_fn(doc, embed_result, tags, db)
+
+                new_hash = hashlib.sha256(doc.content_markdown.encode()).hexdigest()
+                await self._hash_cache.set(doc.doc_id, new_hash)
 
                 result = PipelineResult(
                     doc_id=doc_id,

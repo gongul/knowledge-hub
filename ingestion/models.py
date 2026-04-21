@@ -14,9 +14,10 @@ from sqlalchemy import (
 from sqlalchemy.orm import DeclarativeBase
 from pgvector.sqlalchemy import Vector
 
-from config import settings
+from config import get_settings
 
-EMBEDDING_DIMENSION = settings.embedding_dimension
+_settings = get_settings()
+EMBEDDING_DIMENSION = _settings.embedding_dimension
 
 
 class Base(DeclarativeBase):
