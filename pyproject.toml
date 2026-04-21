@@ -35,6 +35,8 @@ dev = [
     "pytest-cov>=4.0",
     "pytest-env>=1.1",
     "httpx>=0.27",
+    "bandit[toml]>=1.7",
+    "ruff>=0.4",
 ]
 # Full test dependencies including testcontainers for integration/e2e tests
 test = [
@@ -73,3 +75,10 @@ env = [
 [tool.ruff]
 target-version = "py313"
 line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "S"]  # E = pycodestyle errors, F = pyflakes, S = flake8-bandit security rules
+
+[tool.bandit]
+skips = ["B101"]  # assert 허용 (테스트 코드)
+exclude_dirs = ["tests"]
