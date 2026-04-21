@@ -31,7 +31,7 @@ class Document(Base):
     source_url = Column(Text, nullable=False)
     title = Column(Text, nullable=False)
     author = Column(String, nullable=True)
-    tags = Column(ARRAY(String), default=[])
+    tags = Column(ARRAY(String), default=lambda: [])
     category = Column(String, nullable=True)
     content_hash = Column(String(64), nullable=False)
     content_markdown = Column(Text, nullable=False)
@@ -40,7 +40,7 @@ class Document(Base):
     updated_at = Column(DateTime, nullable=False)
     indexed_at = Column(DateTime, server_default=func.now())
     chunk_count = Column(Integer, default=0)
-    metadata_ = Column("metadata", JSON, default={})
+    metadata_ = Column("metadata", JSON, default=lambda: {})
 
     __table_args__ = (
         Index("idx_documents_source", "source"),
