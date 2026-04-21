@@ -44,10 +44,20 @@ class Document(Base):
     metadata_ = Column("metadata", JSON, default=lambda: {})
 
     __table_args__ = (
+        # 기존 인덱스 (유지)
         Index("idx_documents_source", "source"),
         Index("idx_documents_status", "status"),
         Index("idx_documents_updated", sa_text("updated_at DESC")),
         Index("idx_documents_tags", "tags", postgresql_using="gin"),
+        # 신규 복합 인덱스 (hot query path)
+        Index("idx_documents_source_status", "source", "status"),
+        Index("idx_documents_status_updated_at", "status", "updated_at"),
+        # Partial index: active 문서만
+        Index(
+            "idx_documents_active_updated_at",
+            "updated_at",
+            postgresql_where=sa_text("status = 'active'"),
+        ),
     )
 
 
