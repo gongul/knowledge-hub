@@ -23,9 +23,18 @@ class HashCache:
     """doc_id → content_hash 인메모리 캐시.
 
     단일 asyncio worker 환경에서 DB round-trip을 줄인다.
+
+    Note:
+        ttl 파라미터는 향후 확장을 위해 예비되었으며, 현재는 사용되지 않습니다.
     """
 
     def __init__(self, max_size: int = 10_000, ttl: int = 300) -> None:
+        """캐시 초기화.
+
+        Args:
+            max_size: 캐시 최대 크기 (기본값: 10,000)
+            ttl: 항목 만료 시간(초), 현재 미구현 (향후 확장용)
+        """
         self._store: dict[str, str | None] = {}
         self._max_size = max_size
         self._lock = asyncio.Lock()

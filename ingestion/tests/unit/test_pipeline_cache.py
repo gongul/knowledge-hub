@@ -61,3 +61,24 @@ async def test_hash_cache_invalidate():
     await cache.invalidate("doc-123")
     result = await cache.get("doc-123")
     assert result is None
+
+
+@pytest.mark.asyncio
+async def test_hash_cache_concurrent_access():
+    """동시 접근 시 Lock이 정상 작동."""
+    import asyncio
+    from pipeline import HashCache
+
+    cache = HashCache(max_size=10, ttl=300)
+
+    # Simulate concurrent reads and writes
+    results = await asyncio.gather(
+        cache.set("doc-1", "hash1"),
+        cache.set("doc-2", "hash2"),
+        cache.get("doc-1"),
+        cache.get("doc-2"),
+    )
+
+    # Verify all operations completed without errors
+    assert results[2] == "hash1"
+    assert results[3] == "hash2"
