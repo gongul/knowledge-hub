@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from constants import HASH_CACHE_MAX_SIZE, HASH_CACHE_TTL_SECONDS
+from exceptions import ChunkingError, EmbeddingError, FetchError, StorageError
 from fetchers.base import BaseFetcher
 from models import Document, IngestionLog
 from schemas import ChunkData, EmbeddedChunk, NormalizedDocument, TagResult
@@ -119,7 +120,11 @@ class Pipeline:
 
         try:
             async with self._session_factory() as db:
-                doc = await fetcher.fetch(event)
+                try:
+                    doc = await fetcher.fetch(event)
+                except Exception as exc:
+                    raise FetchError(f"Failed to fetch document: {exc}", doc_id=doc_id) from exc
+
                 doc_id = doc.doc_id
                 result = PipelineResult(doc_id=doc_id, status="error")
 
@@ -136,7 +141,10 @@ class Pipeline:
                         result = PipelineResult(doc_id=doc_id, status="skipped")
                         return result
 
-                chunks = self._chunk_fn(doc)
+                try:
+                    chunks = self._chunk_fn(doc)
+                except Exception as exc:
+                    raise ChunkingError(f"Failed to chunk document: {exc}") from exc
 
                 # OPT-04: return_exceptions=True so tag failure doesn't kill embed
                 embed_result, tag_result = await asyncio.gather(
@@ -146,7 +154,7 @@ class Pipeline:
                 )
 
                 if isinstance(embed_result, BaseException):
-                    raise embed_result
+                    raise EmbeddingError(f"Failed to generate embeddings: {embed_result}") from embed_result
 
                 tags: TagResult = (
                     tag_result if not isinstance(tag_result, BaseException)
@@ -155,7 +163,10 @@ class Pipeline:
                 if isinstance(tag_result, BaseException):
                     logger.warning("Tag failed, using empty tags: %s", tag_result)
 
-                await self._store_fn(doc, embed_result, tags, db)
+                try:
+                    await self._store_fn(doc, embed_result, tags, db)
+                except Exception as exc:
+                    raise StorageError(f"Failed to store document: {exc}") from exc
 
                 new_hash = hashlib.sha256(doc.content_markdown.encode()).hexdigest()
                 await self._hash_cache.set(doc.doc_id, new_hash)
@@ -166,7 +177,7 @@ class Pipeline:
                     chunk_count=len(embed_result),
                 )
 
-        except Exception as exc:
+        except (FetchError, ChunkingError, EmbeddingError, StorageError) as exc:
             safe_msg = sanitize_error_message(exc)
             logger.error("Pipeline error for doc_id=%s: %s", doc_id, safe_msg)
             result = PipelineResult(doc_id=doc_id, status="error", error=safe_msg)
