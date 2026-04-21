@@ -8,14 +8,15 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
-        env_file_encoding="utf-8"
+        env_file_encoding="utf-8",
+        populate_by_name=True
     )
 
     # Database — 필수 항목, 기본값 없음
     database_url: str = Field(...)
 
-    db_pool_size: int = 5
-    db_max_overflow: int = 10
+    db_pool_size: int = Field(default=5, ge=1, le=50, alias="DB_POOL_SIZE")
+    db_max_overflow: int = Field(default=10, ge=0, le=100, alias="DB_MAX_OVERFLOW")
     embedding_dimension: int = 1536
     embed_batch_size: int = 100
     tagger_max_tokens: int = 2000
