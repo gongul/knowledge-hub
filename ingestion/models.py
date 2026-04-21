@@ -61,6 +61,7 @@ class Chunk(Base):
     heading_context = Column(String, nullable=True)
     embedding = Column(Vector(EMBEDDING_DIMENSION))
     token_count = Column(Integer, nullable=True)
+    content_hash = Column(String(64), nullable=True)  # sha256 hex of text
     created_at = Column(DateTime, server_default=func.now())
 
     __table_args__ = (Index("idx_chunks_doc_id", "doc_id"),)
