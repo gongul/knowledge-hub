@@ -77,7 +77,7 @@ target-version = "py313"
 line-length = 100
 
 [tool.ruff.lint]
-select = ["E", "F", "S"]  # E = pycodestyle errors, F = pyflakes, S = flake8-bandit security rules
+select = ["E", "F", "S", "UP", "B"]  # E = pycodestyle errors, F = pyflakes, S = flake8-bandit security rules, UP = pyupgrade, B = flake8-bugbear
 
 [tool.bandit]
 skips = ["B101"]  # assert 허용 (테스트 코드)
