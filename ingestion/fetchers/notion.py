@@ -5,12 +5,13 @@ import asyncio
 
 from tenacity import retry, stop_after_attempt, wait_exponential
 
+from constants import NOTION_MAX_CONCURRENT
 from fetchers._utils import parse_iso_dt
 from fetchers.base import BaseFetcher
 from schemas import NormalizedDocument
 
 # OPT-01: Notion rate limit is 3 req/s — cap parallel requests
-_NOTION_SEMAPHORE = asyncio.Semaphore(3)
+_NOTION_SEMAPHORE = asyncio.Semaphore(NOTION_MAX_CONCURRENT)
 
 
 class NotionFetcher(BaseFetcher):

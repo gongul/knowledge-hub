@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 import uuid
 
+from constants import DEFAULT_MAX_TOKENS, DEFAULT_OVERLAP_RATIO, MIN_CHUNK_TOKENS
 from schemas import ChunkData, NormalizedDocument
 
 try:
@@ -22,13 +23,12 @@ except ImportError:
 
 
 _HEADING_RE = re.compile(r"^(#{1,3} .+)", re.MULTILINE)
-_MIN_TOKENS = 100
 
 
 def chunk(
     doc: NormalizedDocument,
-    max_tokens: int = 1000,
-    overlap: float = 0.2,
+    max_tokens: int = DEFAULT_MAX_TOKENS,
+    overlap: float = DEFAULT_OVERLAP_RATIO,
 ) -> list[ChunkData]:
     sections = _split_by_heading(doc.content_markdown)
     raw_chunks: list[tuple[str, str | None]] = []  # (text, heading_context)
@@ -92,12 +92,12 @@ def _merge_small(
     chunks: list[tuple[str, str | None]],
     max_tokens: int,
 ) -> list[tuple[str, str | None]]:
-    """Merge chunks under _MIN_TOKENS into the previous chunk when appropriate.
+    """Merge chunks under MIN_CHUNK_TOKENS into the previous chunk when appropriate.
 
     Rules:
     - A headingless chunk (paragraph sub-split) is always a merge candidate.
     - A headed section is only merged when the previous chunk is "substantial"
-      (>= _MIN_TOKENS tokens), indicating it is a genuine continuation rather
+      (>= MIN_CHUNK_TOKENS tokens), indicating it is a genuine continuation rather
       than two equally small peer sections.
     - DE-06 fix: Only merge if the combined result does NOT exceed max_tokens.
     """
@@ -107,7 +107,7 @@ def _merge_small(
     result = [chunks[0]]
     for text, heading in chunks[1:]:
         current_tokens = _count_tokens(text)
-        if current_tokens >= _MIN_TOKENS:
+        if current_tokens >= MIN_CHUNK_TOKENS:
             result.append((text, heading))
             continue
 
@@ -115,10 +115,10 @@ def _merge_small(
         prev_tokens = _count_tokens(prev_text)
 
         # Headingless sub-chunks (from paragraph splitting) always merge up.
-        # Headed tiny sections only merge when prev is substantial (>= _MIN_TOKENS),
+        # Headed tiny sections only merge when prev is substantial (>= MIN_CHUNK_TOKENS),
         # so that two small peer sections are kept separate (e.g. test_heading_split).
         is_own_section = heading is not None
-        prev_is_substantial = prev_tokens >= _MIN_TOKENS
+        prev_is_substantial = prev_tokens >= MIN_CHUNK_TOKENS
 
         should_merge = (not is_own_section) or prev_is_substantial
 

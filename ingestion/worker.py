@@ -8,6 +8,7 @@ import httpx
 from pydantic import ValidationError
 from redis.asyncio import Redis
 
+from constants import DEBOUNCE_TTL_SECONDS, STREAM_NAME
 from fetchers.base import BaseFetcher
 from fetchers.github import GitHubFetcher
 from fetchers.notion import NotionFetcher
@@ -15,9 +16,6 @@ from pipeline import Pipeline
 from schemas import WebhookEvent
 
 logger = logging.getLogger(__name__)
-
-DEBOUNCE_TTL = 300  # 5분
-STREAM_NAME = "knowledge_hub_events"
 
 
 def _parse_event_safely(raw_data: bytes, msg_id: bytes) -> "WebhookEvent | None":
@@ -76,7 +74,7 @@ class Worker:
 
         # Debounce: SET NX EX — 원자적
         key = f"debounce:{doc_id}"
-        acquired = await self._redis.set(key, 1, ex=DEBOUNCE_TTL, nx=True)
+        acquired = await self._redis.set(key, 1, ex=DEBOUNCE_TTL_SECONDS, nx=True)
 
         if acquired is None:
             # DE-01: xack is called HERE for debounce skip (worker's responsibility)

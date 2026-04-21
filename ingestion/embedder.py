@@ -13,7 +13,13 @@ from schemas import ChunkData, EmbeddedChunk
 # CQ-03: Lazy initialization — no module-level AsyncOpenAI() call
 _client: AsyncOpenAI | None = None
 
-EMBED_BATCH_SIZE: int = settings.embed_batch_size
+# Use config value if set, otherwise use default
+try:
+    EMBED_BATCH_SIZE: int = settings.embed_batch_size
+except AttributeError:
+    from constants import DEFAULT_EMBED_BATCH_SIZE
+
+    EMBED_BATCH_SIZE = DEFAULT_EMBED_BATCH_SIZE
 
 
 def _get_client() -> AsyncOpenAI:

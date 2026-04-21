@@ -15,6 +15,7 @@ import embedder
 import store
 import tagger
 from config import settings
+from constants import CONSUMER_GROUP, DEFAULT_HTTP_TIMEOUT, DLQ_STREAM
 from database import async_session_factory
 from pipeline import Pipeline
 from utils.batch_log_writer import BatchLogWriter
@@ -23,8 +24,6 @@ from worker import STREAM_NAME, Worker
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
-CONSUMER_GROUP = "ingestion_group"
-DLQ_STREAM = "knowledge_hub_events_dlq"
 MAX_RETRIES = 3
 DLQ_CHECK_INTERVAL = 60  # OPT-03: check DLQ every 60s, not every poll
 
@@ -132,7 +131,7 @@ async def main() -> None:
         flush_interval=5.0,
     )
 
-    async with httpx.AsyncClient(timeout=30.0) as http_client:
+    async with httpx.AsyncClient(timeout=DEFAULT_HTTP_TIMEOUT) as http_client:
         pipeline = Pipeline(
             chunk_fn=chunker.chunk,
             embed_fn=embedder.embed,

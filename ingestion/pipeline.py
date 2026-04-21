@@ -11,6 +11,7 @@ from typing import Literal, Protocol
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from constants import HASH_CACHE_MAX_SIZE, HASH_CACHE_TTL_SECONDS
 from fetchers.base import BaseFetcher
 from models import Document, IngestionLog
 from schemas import ChunkData, EmbeddedChunk, NormalizedDocument, TagResult
@@ -29,7 +30,11 @@ class HashCache:
         ttl 파라미터는 향후 확장을 위해 예비되었으며, 현재는 사용되지 않습니다.
     """
 
-    def __init__(self, max_size: int = 10_000, ttl: int = 300) -> None:
+    def __init__(
+        self,
+        max_size: int = HASH_CACHE_MAX_SIZE,
+        ttl: int = HASH_CACHE_TTL_SECONDS,
+    ) -> None:
         """캐시 초기화.
 
         Args:
@@ -104,7 +109,7 @@ class Pipeline:
         self._store_fn = store_fn
         self._session_factory = session_factory
         self._log_writer = log_writer
-        self._hash_cache = HashCache(max_size=10_000, ttl=300)
+        self._hash_cache = HashCache()
 
     async def run(self, fetcher: BaseFetcher, event: dict) -> PipelineResult:
         started_at = time.monotonic()
