@@ -19,10 +19,19 @@ logger = logging.getLogger(__name__)
 
 
 def _parse_event_safely(raw_data: bytes, msg_id: bytes) -> "WebhookEvent | None":
-    """바이트에서 WebhookEvent를 안전하게 파싱.
+    """Redis Streams의 바이트 데이터에서 WebhookEvent를 안전하게 파싱.
+
+    Args:
+        raw_data: Redis Streams에서 수신한 원시 바이트 데이터 (JSON 직렬화됨)
+        msg_id: Redis 메시지 ID (로깅용)
 
     Returns:
         WebhookEvent 인스턴스, 파싱/검증 실패 시 None.
+
+    Notes:
+        - JSON 디코딩 실패 시 None 반환 후 에러 로그 기록
+        - 딕셔너리 타입 검증 실패 시 None 반환 후 에러 로그 기록
+        - Pydantic 검증 실패 시 None 반환 후 ValidationError 로그 기록
     """
     try:
         data = json.loads(raw_data)
@@ -48,12 +57,24 @@ def _parse_event_safely(raw_data: bytes, msg_id: bytes) -> "WebhookEvent | None"
 
 
 class Worker:
+    """Redis Streams에서 webhook 이벤트를 소비하고 처리하는 워커.
+
+    데운싱 로직을 적용하고, 파이프라인을 통해 데이터를 수집/처리합니다.
+    """
+
     def __init__(
         self,
         redis: Redis,
         pipeline: Pipeline,
         http_client: httpx.AsyncClient,
     ) -> None:
+        """워커 인스턴스 초기화.
+
+        Args:
+            redis: Redis async 클라이언트 (데운싱 및 메시지 ACK용)
+            pipeline: 처리 파이프라인 (fetch → chunk → embed → store)
+            http_client: HTTP 클라이언트 (fetcher에서 사용)
+        """
         self._redis = redis
         self._pipeline = pipeline
         self._http_client = http_client
@@ -64,6 +85,18 @@ class Worker:
         fields: dict,
         consumer_group: str,
     ) -> None:
+        """Redis Streams 메시지를 처리.
+
+        Args:
+            msg_id: Redis 메시지 ID
+            fields: 메시지 필드 딕셔너리 (b"data" 키에 JSON 직렬화된 이벤트 포함)
+            consumer_group: 소비자 그룹 이름 (ACK용)
+
+        Notes:
+            - 파싱 실패 시 즉시 ACK 후 종료
+            - 데운싱 체크: 5분 내 동일 doc_id 처리 건너뛰기
+            - 정상 처리 시 파이프라인 실행 (ACK는 메인 루프에서 담당)
+        """
         event = _parse_event_safely(fields[b"data"], msg_id)
         if event is None:
             await self._redis.xack(STREAM_NAME, consumer_group, msg_id)
@@ -89,6 +122,29 @@ class Worker:
 
 
 def _extract_doc_id(source: str, event: WebhookEvent) -> str:
+    """이벤트 페이로드에서 doc_id 추출.
+
+    Args:
+        source: 이벤트 소스 ("notion" 또는 "github")
+        event: WebhookEvent 인스턴스 (source 필드와 payload 딕셔너리 포함)
+
+    Returns:
+        소스별 접두사가 붙은 doc_id 문자열:
+        - Notion: "notion_{page_id}" 형식
+        - GitHub: "github_issue_{issue_id}" 형식
+
+    Raises:
+        ValueError: 필수 필드가 누락되었거나 알 수 없는 소스인 경우
+
+    Examples:
+        >>> event = WebhookEvent(
+        ...     source="notion",
+        ...     payload={"data": {"id": "abc-123"}},
+        ...     event_type="page.updated"
+        ... )
+        >>> _extract_doc_id("notion", event)
+        'notion_abc-123'
+    """
     payload = event.payload
     if source == "notion":
         data = payload.get("data", {})
@@ -106,6 +162,24 @@ def _extract_doc_id(source: str, event: WebhookEvent) -> str:
 
 
 def _select_fetcher(source: str, client: httpx.AsyncClient) -> BaseFetcher:
+    """소스별 적절한 Fetcher 구현을 선택.
+
+    Args:
+        source: 이벤트 소스 ("notion" 또는 "github")
+        client: HTTP 비동기 클라이언트
+
+    Returns:
+        소스에 해당하는 Fetcher 인스턴스
+
+    Raises:
+        ValueError: 알 수 없는 소스가 전달된 경우
+
+    Examples:
+        >>> from fetchers.notion import NotionFetcher
+        >>> fetcher = _select_fetcher("notion", http_client)
+        >>> isinstance(fetcher, NotionFetcher)
+        True
+    """
     if source == "notion":
         return NotionFetcher(client)
     if source == "github":
