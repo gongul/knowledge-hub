@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from fetchers.base import BaseFetcher
 from models import Document, IngestionLog
 from schemas import ChunkData, EmbeddedChunk, NormalizedDocument, TagResult
+from utils.log_sanitizer import sanitize_error_message
 
 logger = logging.getLogger(__name__)
 
@@ -107,8 +108,9 @@ class Pipeline:
                 )
 
         except Exception as exc:
-            logger.exception("Pipeline error for doc_id=%s", doc_id)
-            result = PipelineResult(doc_id=doc_id, status="error", error=str(exc))
+            safe_msg = sanitize_error_message(exc)
+            logger.error("Pipeline error for doc_id=%s: %s", doc_id, safe_msg)
+            result = PipelineResult(doc_id=doc_id, status="error", error=safe_msg)
 
         finally:
             elapsed_ms = int((time.monotonic() - started_at) * 1000)
