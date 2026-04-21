@@ -71,3 +71,18 @@ def test_parse_event_safely_returns_event_on_valid_data(parse_event_safely):
     result = parse_event_safely(raw, b"msg-003")
     assert result is not None
     assert result.source == "notion"
+
+
+def test_parse_event_safely_returns_event_but_missing_payload_fields(parse_event_safely):
+    """Valid schema but payload missing required nested fields still parses successfully."""
+    from worker import _parse_event_safely
+    raw = json.dumps({
+        "source": "notion",
+        "payload": {"data": {}},  # Missing 'id'
+        "event_type": "page_update",
+    }).encode()
+    result = _parse_event_safely(raw, b"msg-004")
+    # Should parse successfully (valid schema) even though payload is incomplete
+    assert result is not None
+    assert result.source == "notion"
+    assert result.payload == {"data": {}}

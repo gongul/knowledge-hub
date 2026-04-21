@@ -93,9 +93,17 @@ class Worker:
 def _extract_doc_id(source: str, event: WebhookEvent) -> str:
     payload = event.payload
     if source == "notion":
-        return f"notion_{payload['data']['id']}"
+        data = payload.get("data", {})
+        doc_id = data.get("id")
+        if not doc_id:
+            raise ValueError("Notion payload missing 'data.id'")
+        return f"notion_{doc_id}"
     if source == "github":
-        return f"github_issue_{payload['issue']['id']}"
+        issue = payload.get("issue", {})
+        issue_id = issue.get("id")
+        if not issue_id:
+            raise ValueError("GitHub payload missing 'issue.id'")
+        return f"github_issue_{issue_id}"
     raise ValueError(f"Unknown source: {source!r}")
 
 
