@@ -5,17 +5,48 @@ import json
 import logging
 
 import httpx
+from pydantic import ValidationError
 from redis.asyncio import Redis
 
 from fetchers.base import BaseFetcher
 from fetchers.github import GitHubFetcher
 from fetchers.notion import NotionFetcher
 from pipeline import Pipeline
+from schemas import WebhookEvent
 
 logger = logging.getLogger(__name__)
 
 DEBOUNCE_TTL = 300  # 5분
 STREAM_NAME = "knowledge_hub_events"
+
+
+def _parse_event_safely(raw_data: bytes, msg_id: bytes) -> "WebhookEvent | None":
+    """바이트에서 WebhookEvent를 안전하게 파싱.
+
+    Returns:
+        WebhookEvent 인스턴스, 파싱/검증 실패 시 None.
+    """
+    try:
+        data = json.loads(raw_data)
+    except (json.JSONDecodeError, TypeError, UnicodeDecodeError) as exc:
+        logger.error(
+            "Invalid JSON payload: msg_id=%s error=%s",
+            msg_id.decode(errors="replace"), str(exc),
+        )
+        return None
+
+    if not isinstance(data, dict):
+        logger.error("Event is not a JSON object: msg_id=%s type=%s", msg_id, type(data))
+        return None
+
+    try:
+        return WebhookEvent(**data)
+    except ValidationError as exc:
+        logger.error(
+            "Event schema validation failed: msg_id=%s errors=%s",
+            msg_id.decode(errors="replace"), exc.errors(),
+        )
+        return None
 
 
 class Worker:
@@ -35,11 +66,13 @@ class Worker:
         fields: dict,
         consumer_group: str,
     ) -> None:
-        event = json.loads(fields[b"data"])
-        source = event["source"]
+        event = _parse_event_safely(fields[b"data"], msg_id)
+        if event is None:
+            await self._redis.xack(STREAM_NAME, consumer_group, msg_id)
+            return
+        # 이후 코드에서 event.source, event.payload 로 접근
 
-        doc_id = _extract_doc_id(source, event)
-        event["doc_id"] = doc_id
+        doc_id = _extract_doc_id(event.source, event)
 
         # Debounce: SET NX EX — 원자적
         key = f"debounce:{doc_id}"
@@ -51,14 +84,14 @@ class Worker:
             await self._redis.xack(STREAM_NAME, consumer_group, msg_id)
             return
 
-        fetcher = _select_fetcher(source, self._http_client)
+        fetcher = _select_fetcher(event.source, self._http_client)
         result = await self._pipeline.run(fetcher, event)
         # DE-01: xack for normal processing is done by main.py's polling_loop (NOT here)
         logger.info("Pipeline result: doc_id=%s status=%s", result.doc_id, result.status)
 
 
-def _extract_doc_id(source: str, event: dict) -> str:
-    payload = event["payload"]
+def _extract_doc_id(source: str, event: WebhookEvent) -> str:
+    payload = event.payload
     if source == "notion":
         return f"notion_{payload['data']['id']}"
     if source == "github":

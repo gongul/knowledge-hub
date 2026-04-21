@@ -45,3 +45,19 @@ class EmbeddedChunk:
 class TagResult:
     tags: list[str]       # 키워드 최대 5개
     category: str | None
+
+
+# ingestion/schemas.py 하단에 추가
+from typing import Literal
+from pydantic import BaseModel, Field
+
+
+class WebhookEvent(BaseModel):
+    """Redis Streams로 전달되는 webhook 이벤트 스키마."""
+
+    source: Literal["notion", "github"] = Field(
+        ..., description="이벤트 발생 소스"
+    )
+    payload: dict = Field(..., description="소스별 원본 페이로드")
+    event_type: str | None = Field(default=None, description="이벤트 종류")
+    doc_id: str | None = Field(default=None, description="사전 계산된 문서 ID")
