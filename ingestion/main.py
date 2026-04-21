@@ -17,6 +17,7 @@ import tagger
 from config import settings
 from database import async_session_factory
 from pipeline import Pipeline
+from utils.batch_log_writer import BatchLogWriter
 from worker import STREAM_NAME, Worker
 
 logger = logging.getLogger(__name__)
@@ -125,6 +126,12 @@ async def main() -> None:
     redis = Redis.from_url(settings.redis_url, decode_responses=False)
     await _ensure_consumer_group(redis)
 
+    log_writer = BatchLogWriter(
+        session_factory=async_session_factory,
+        batch_size=100,
+        flush_interval=5.0,
+    )
+
     async with httpx.AsyncClient(timeout=30.0) as http_client:
         pipeline = Pipeline(
             chunk_fn=chunker.chunk,
@@ -132,6 +139,7 @@ async def main() -> None:
             tag_fn=tagger.tag,
             store_fn=store.upsert,
             session_factory=async_session_factory,
+            log_writer=log_writer,
         )
         worker = Worker(redis=redis, pipeline=pipeline, http_client=http_client)
         logger.info("Ingestion worker started: consumer=%s", settings.consumer_name)

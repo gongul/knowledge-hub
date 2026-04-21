@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from fetchers.base import BaseFetcher
 from models import Document, IngestionLog
 from schemas import ChunkData, EmbeddedChunk, NormalizedDocument, TagResult
+from utils.batch_log_writer import BatchLogWriter
 from utils.log_sanitizer import sanitize_error_message
 
 logger = logging.getLogger(__name__)
@@ -95,12 +96,14 @@ class Pipeline:
         tag_fn: TagFn,
         store_fn: StoreFn,
         session_factory: async_sessionmaker[AsyncSession],
+        log_writer: "BatchLogWriter | None" = None,
     ) -> None:
         self._chunk_fn = chunk_fn
         self._embed_fn = embed_fn
         self._tag_fn = tag_fn
         self._store_fn = store_fn
         self._session_factory = session_factory
+        self._log_writer = log_writer
         self._hash_cache = HashCache(max_size=10_000, ttl=300)
 
     async def run(self, fetcher: BaseFetcher, event: dict) -> PipelineResult:
@@ -167,18 +170,28 @@ class Pipeline:
             elapsed_ms = int((time.monotonic() - started_at) * 1000)
             # DE-02: independent session for IngestionLog
             try:
-                async with self._session_factory() as log_db:
-                    async with log_db.begin():
-                        log_db.add(
-                            IngestionLog(
-                                doc_id=doc_id,
-                                event_type=event.get("event_type", "unknown"),
-                                source_event=event,
-                                processing_ms=elapsed_ms,
-                                status=result.status,  # DE-03: use result.status
-                                error=result.error,
+                if self._log_writer is not None:
+                    await self._log_writer.add_log(
+                        doc_id=doc_id,
+                        event_type=event.get("event_type", "unknown"),
+                        source_event=event,
+                        processing_ms=elapsed_ms,
+                        status=result.status,
+                        error=result.error,
+                    )
+                else:
+                    async with self._session_factory() as log_db:
+                        async with log_db.begin():
+                            log_db.add(
+                                IngestionLog(
+                                    doc_id=doc_id,
+                                    event_type=event.get("event_type", "unknown"),
+                                    source_event=event,
+                                    processing_ms=elapsed_ms,
+                                    status=result.status,
+                                    error=result.error,
+                                )
                             )
-                        )
             except Exception:
                 logger.exception("Failed to write IngestionLog for doc_id=%s", doc_id)
 
