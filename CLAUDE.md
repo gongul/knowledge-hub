@@ -77,11 +77,12 @@ alembic upgrade head
 ## 테스트
 
 ```bash
-# 로컬 환경
-docker-compose -f docker-compose.test.yml up -d
-pytest webhook/tests/unit -v           # 단위 테스트
-pytest webhook/tests/integration -v     # 통합 테스트
-pytest tests/e2e -v                     # E2E 테스트
+pytest -m unit                 # 단위 테스트 (Docker 없음)
+pytest -m integration          # 통합 테스트 (Docker 필요, 컨테이너 자동 기동/정리)
+pytest tests/e2e -v            # E2E 테스트 (전체 파이프라인)
+
+# 디버깅용 (선택)
+docker-compose -f docker-compose.test.yml up -d && pytest -m integration
 ```
 
 테스트 디렉토리 구조는 3계층으로 분리:
@@ -89,7 +90,23 @@ pytest tests/e2e -v                     # E2E 테스트
 - `{service}/tests/integration/` - 통합 테스트 (실제 Redis/DB)
 - `tests/e2e/` - E2E 테스트 (전체 파이프라인)
 
-**테스트 상세**: `docs/superpowers/specs/2026-04-16-test-structure-design.md` 참조
+### 통합 테스트 규칙 (testcontainers)
+
+**1. 루트 `conftest.py` 절대 전체 교체 금지**
+`pytest_pycollect_makemodule` / `pytest_runtest_setup` 훅이 서비스 간 sys.path 충돌을 막는다. fixture 추가 시 파일 끝에 **append만** 한다.
+
+**2. Fixture 계층 엄수**
+- 루트 `conftest.py`: `redis_container`, `postgres_container`, `redis_url`, `postgres_url` (scope=session)
+- 서비스별 `conftest.py`: `redis_client`, `db_session` (scope=function, 루트 URL fixture 주입받음)
+- 컨테이너는 `-m integration` 실행 시에만 pytest lazy evaluation으로 기동된다.
+
+**3. DB 테스트 격리: rollback 금지, DELETE 사용**
+테스트가 `await session.commit()`을 호출한 이후에는 `rollback()`이 효과 없다. `db_session` fixture teardown에서 `DELETE FROM` 으로 정리한다.
+
+**테스트 상세**:
+- 구조: `docs/superpowers/specs/2026-04-16-test-structure-design.md`
+- testcontainers 설계: `docs/superpowers/specs/2026-04-22-testcontainers-integration-design.md`
+- testcontainers 구현 계획: `docs/superpowers/plans/2026-04-22-testcontainers-integration.md`
 
 ## 핵심 설계 원칙
 
