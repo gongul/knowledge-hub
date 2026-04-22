@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from exceptions import TaggingError
 from schemas import NormalizedDocument, TagResult
 from tagger import tag
 
@@ -45,16 +46,16 @@ async def test_tag_returns_tag_result():
 
 
 @pytest.mark.unit
-async def test_tag_invalid_json_returns_fallback():
+async def test_tag_invalid_json_raises_tagging_error():
+    """Test that invalid JSON raises TaggingError instead of returning empty result."""
     mock_client = AsyncMock()
     mock_client.messages.create = AsyncMock(
         return_value=_mock_claude_response("not valid json")
     )
 
     with patch("tagger._client", mock_client):
-        result = await tag(_make_doc())
-
-    assert result == TagResult(tags=[], category=None)
+        with pytest.raises(TaggingError):
+            await tag(_make_doc())
 
 
 @pytest.mark.unit
@@ -78,3 +79,16 @@ async def test_tag_truncates_long_content():
     assert captured_prompt
     sent_content = captured_prompt[0]
     assert len(sent_content) < len(long_content)
+
+
+@pytest.mark.unit
+async def test_tag_invalid_json_raises_tagging_error():
+    """Test that invalid JSON raises TaggingError instead of returning empty result."""
+    mock_client = AsyncMock()
+    mock_client.messages.create = AsyncMock(
+        return_value=_mock_claude_response("not valid json")
+    )
+
+    with patch("tagger._client", mock_client):
+        with pytest.raises(TaggingError):
+            await tag(_make_doc())

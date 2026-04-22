@@ -9,6 +9,7 @@ from anthropic import AsyncAnthropic
 from tenacity import retry, stop_after_attempt, wait_exponential
 
 from config import settings
+from exceptions import TaggingError
 from schemas import NormalizedDocument, TagResult
 
 logger = logging.getLogger(__name__)
@@ -40,7 +41,11 @@ async def tag(doc: NormalizedDocument) -> TagResult:
     return await _call_claude(prompt)
 
 
-@retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=1, max=10))
+@retry(
+    stop=stop_after_attempt(3),
+    wait=wait_exponential(multiplier=1, min=1, max=10),
+    reraise=True,
+)
 async def _call_claude(prompt: str) -> TagResult:
     response = await _get_client().messages.create(
         model=settings.anthropic_model,
@@ -55,6 +60,6 @@ async def _call_claude(prompt: str) -> TagResult:
             tags=data.get("tags", [])[:5],
             category=data.get("category") or None,
         )
-    except (json.JSONDecodeError, KeyError):
-        logger.warning("Tagger JSON parse failed, returning empty TagResult. raw=%r", raw)
-        return TagResult(tags=[], category=None)
+    except (json.JSONDecodeError, KeyError) as exc:
+        logger.warning("Tagger JSON parse failed, raising TaggingError. raw=%r", raw)
+        raise TaggingError(f"Failed to parse tagging response: {raw[:100]}") from exc

@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from constants import HASH_CACHE_MAX_SIZE, HASH_CACHE_TTL_SECONDS
-from exceptions import ChunkingError, EmbeddingError, FetchError, StorageError
+from exceptions import ChunkingError, EmbeddingError, FetchError, StorageError, TaggingError
 from fetchers.base import BaseFetcher
 from models import Document, IngestionLog
 from schemas import ChunkData, EmbeddedChunk, NormalizedDocument, TagResult
@@ -161,7 +161,10 @@ class Pipeline:
                     else TagResult(tags=[], category=None)
                 )
                 if isinstance(tag_result, BaseException):
-                    logger.warning("Tag failed, using empty tags: %s", tag_result)
+                    if isinstance(tag_result, TaggingError):
+                        logger.warning("Tagging failed, using empty tags: %s", tag_result)
+                    else:
+                        logger.warning("Tag failed with unexpected error, using empty tags: %s", tag_result)
 
                 try:
                     await self._store_fn(doc, embed_result, tags, db)
