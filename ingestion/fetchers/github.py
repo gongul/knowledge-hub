@@ -14,6 +14,46 @@ _LINK_NEXT_RE = re.compile(r'<([^>]+)>;\s*rel="next"')
 
 
 class GitHubFetcher(BaseFetcher):
+    def get_doc_id(self, event_payload: dict) -> str:
+        """Extract doc_id from GitHub event payload.
+
+        Args:
+            event_payload: GitHub webhook event payload
+
+        Returns:
+            Document ID in format "github_issue_{issue_id}"
+
+        Raises:
+            ValueError: If payload.issue.id is missing
+        """
+        payload = event_payload.get("payload", {})
+        issue = payload.get("issue", {})
+        issue_id = issue.get("id")
+        if not issue_id:
+            raise ValueError("GitHub payload missing 'issue.id'")
+        return f"github_issue_{issue_id}"
+
+    def validate_event(self, event_payload: dict) -> bool:
+        """Validate GitHub event payload structure.
+
+        Args:
+            event_payload: GitHub webhook event payload
+
+        Returns:
+            True if event is valid, False otherwise
+
+        Notes:
+            Rejects events with missing payload or issue.id fields.
+        """
+        payload = event_payload.get("payload")
+        if not isinstance(payload, dict):
+            return False
+        issue = payload.get("issue")
+        if not isinstance(issue, dict):
+            return False
+        issue_id = issue.get("id")
+        return bool(issue_id)
+
     async def fetch(self, event_payload: dict) -> NormalizedDocument:
         payload = event_payload["payload"]
         issue = payload["issue"]
