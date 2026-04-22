@@ -9,7 +9,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
-        populate_by_name=True
+        extra="ignore",
+        populate_by_name=True,
     )
 
     # Database — 필수 항목, 기본값 없음
