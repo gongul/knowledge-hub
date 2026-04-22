@@ -64,12 +64,16 @@ markers = [
     "integration: marks tests as integration tests (requires external services)",
 ]
 env = [
+    # Webhook service
     "GITHUB_WEBHOOK_SECRET=test-github-secret",
     "NOTION_WEBHOOK_SECRET=test-notion-secret",
-    "NOTION_API_KEY=test-notion-key",
-    "GITHUB_TOKEN=test-github-token",
-    "OPENAI_API_KEY=sk-test-dummy",
-    "ANTHROPIC_API_KEY=sk-ant-test-dummy",
+    # Ingestion / Query service
+    "DATABASE_URL=postgresql+asyncpg://test:test@localhost:5433/test",
+    "REDIS_URL=redis://localhost:6380",
+    "NOTION_API_KEY=secret_notion_dummy_key_1234567890",
+    "GITHUB_TOKEN=ghp_dummy_github_token_1234567890",
+    "OPENAI_API_KEY=sk-test-dummy-openai-key-123456",
+    "ANTHROPIC_API_KEY=sk-ant-test-dummy-anthropic-key-123456",
 ]
 
 [tool.ruff]
