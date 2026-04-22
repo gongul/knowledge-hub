@@ -82,3 +82,14 @@ select = ["E", "F", "S", "UP", "B"]  # E = pycodestyle errors, F = pyflakes, S =
 [tool.bandit]
 skips = ["B101"]  # assert 허용 (테스트 코드)
 exclude_dirs = ["tests"]
+
+[tool.mypy]
+python_version = "3.13"
+strict = false
+disallow_untyped_defs = true
+ignore_missing_imports = true
+warn_return_any = true
+warn_unused_ignores = true
+exclude = [
+    "tests/",
+]

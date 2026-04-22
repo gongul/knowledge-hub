@@ -15,6 +15,46 @@ _NOTION_SEMAPHORE = asyncio.Semaphore(NOTION_MAX_CONCURRENT)
 
 
 class NotionFetcher(BaseFetcher):
+    def get_doc_id(self, event_payload: dict) -> str:
+        """Extract doc_id from Notion event payload.
+
+        Args:
+            event_payload: Notion webhook event payload
+
+        Returns:
+            Document ID in format "notion_{page_id}"
+
+        Raises:
+            ValueError: If payload.data.id is missing
+        """
+        payload = event_payload.get("payload", {})
+        data = payload.get("data", {})
+        page_id = data.get("id")
+        if not page_id:
+            raise ValueError("Notion payload missing 'data.id'")
+        return f"notion_{page_id}"
+
+    def validate_event(self, event_payload: dict) -> bool:
+        """Validate Notion event payload structure.
+
+        Args:
+            event_payload: Notion webhook event payload
+
+        Returns:
+            True if event is valid, False otherwise
+
+        Notes:
+            Rejects events with missing payload or data.id fields.
+        """
+        payload = event_payload.get("payload")
+        if not isinstance(payload, dict):
+            return False
+        data = payload.get("data")
+        if not isinstance(data, dict):
+            return False
+        page_id = data.get("id")
+        return bool(page_id)
+
     async def fetch(self, event_payload: dict) -> NormalizedDocument:
         payload = event_payload["payload"]
         page_id: str = payload["data"]["id"]

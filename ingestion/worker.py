@@ -116,7 +116,7 @@ class Worker:
             return
 
         fetcher = _select_fetcher(event.source, self._http_client)
-        result = await self._pipeline.run(fetcher, event)
+        result = await self._pipeline.run(fetcher, event.model_dump())
         # DE-01: xack for normal processing is done by main.py's polling_loop (NOT here)
         logger.info("Pipeline result: doc_id=%s status=%s", result.doc_id, result.status)
 
