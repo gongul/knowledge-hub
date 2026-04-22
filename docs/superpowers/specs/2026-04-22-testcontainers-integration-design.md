@@ -102,15 +102,13 @@ async def redis_client(redis_url):
     await client.aclose()
 
 @pytest.fixture
-async def test_client(redis_url):
+async def test_client(redis_client):
     """FastAPI 앱 HTTP 레벨 통합 테스트용 클라이언트."""
     from main import app
     from dependencies import get_redis_client
 
     async def override_get_redis():
-        client = Redis.from_url(redis_url)
-        yield client
-        await client.aclose()
+        yield redis_client  # 기존 클라이언트 재사용, 이중 생성 방지
 
     app.dependency_overrides[get_redis_client] = override_get_redis
     async with AsyncClient(app=app, base_url="http://test") as client:
@@ -136,7 +134,7 @@ async def redis_client(redis_url):
 
 @pytest.fixture
 async def db_session(postgres_url):
-    engine = create_async_engine(postgres_url)
+    engine = create_async_engine(postgres_url, pool_pre_ping=True)
     async_session = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
     async with async_session() as session:
         yield session
@@ -152,7 +150,7 @@ from sqlalchemy.orm import sessionmaker
 
 @pytest.fixture
 async def db_session(postgres_url):
-    engine = create_async_engine(postgres_url)
+    engine = create_async_engine(postgres_url, pool_pre_ping=True)
     async_session = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
     async with async_session() as session:
         yield session
